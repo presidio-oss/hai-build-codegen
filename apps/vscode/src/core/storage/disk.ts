@@ -1,6 +1,6 @@
 import { Anthropic } from "@anthropic-ai/sdk"
+import { isWorkspaceTrusted } from "@cline/shared/storage"
 import { TaskMetadata } from "@core/context/context-tracking/ContextTrackerTypes"
-import type { McpMarketplaceCatalog } from "@shared/mcp"
 import { RemoteConfig } from "@shared/remote-config/schema"
 import { GlobalState, Settings } from "@shared/storage/state-keys"
 import { fileExistsAtPath, isDirectory } from "@utils/fs"
@@ -20,12 +20,11 @@ export const GlobalFileNames = {
 	contextHistory: "context_history.json",
 	uiMessages: "ui_messages.json",
 	clineRecommendedModels: "cline_recommended_models.json",
-	mcpSettings: "hai_mcp_settings.json",
-	mcpMarketplaceCatalog: "mcp_marketplace_catalog.json",
-	clineRules: ".hairules",
-	workflows: ".hairules/workflows",
-	hooksDir: ".hairules/hooks",
-	clineruleSkillsDir: ".hairules/skills",
+	mcpSettings: "cline_mcp_settings.json",
+	clineRules: ".clinerules",
+	workflows: ".clinerules/workflows",
+	hooksDir: ".clinerules/hooks",
+	clineruleSkillsDir: ".clinerules/skills",
 	clineSkillsDir: ".cline/skills",
 	claudeSkillsDir: ".claude/skills",
 	agentsSkillsDir: ".agents/skills",
@@ -38,16 +37,16 @@ export const GlobalFileNames = {
 }
 
 /**
- * Returns the cross-platform path to the Cline home directory (~/HAI).
+ * Returns the cross-platform path to the Cline home directory (~/.cline).
  * This works on macOS, Linux, and Windows:
- * - macOS: /Users/username/HAI
- * - Linux: /home/username/HAI
- * - Windows: C:\Users\username\HAI
+ * - macOS: /Users/username/.cline
+ * - Linux: /home/username/.cline
+ * - Windows: C:\Users\username\.cline
  *
  * This is intended to eventually replace ~/Documents/Cline as the global config location.
  */
-export function getClineHomePath(): string {
-	return path.join(os.homedir(), "HAI")
+function getClineHomePath(): string {
+	return path.join(os.homedir(), ".cline")
 }
 
 export async function ensureTaskDirectoryExists(taskId: string): Promise<string> {
@@ -56,44 +55,44 @@ export async function ensureTaskDirectoryExists(taskId: string): Promise<string>
 
 export async function ensureRulesDirectoryExists(): Promise<string> {
 	const userDocumentsPath = await getDocumentsPath()
-	const clineRulesDir = path.join(userDocumentsPath, "HAI", "Rules")
+	const clineRulesDir = path.join(userDocumentsPath, "Cline", "Rules")
 	try {
 		await fs.mkdir(clineRulesDir, { recursive: true })
 	} catch (_error) {
-		return path.join(os.homedir(), "Documents", "HAI", "Rules") // in case creating a directory in documents fails for whatever reason (e.g. permissions) - this is fine because we will fail gracefully with a path that does not exist
+		return path.join(os.homedir(), "Documents", "Cline", "Rules") // in case creating a directory in documents fails for whatever reason (e.g. permissions) - this is fine because we will fail gracefully with a path that does not exist
 	}
 	return clineRulesDir
 }
 
 export async function ensureWorkflowsDirectoryExists(): Promise<string> {
 	const userDocumentsPath = await getDocumentsPath()
-	const clineWorkflowsDir = path.join(userDocumentsPath, "HAI", "Workflows")
+	const clineWorkflowsDir = path.join(userDocumentsPath, "Cline", "Workflows")
 	try {
 		await fs.mkdir(clineWorkflowsDir, { recursive: true })
 	} catch (_error) {
-		return path.join(os.homedir(), "Documents", "HAI", "Workflows") // in case creating a directory in documents fails for whatever reason (e.g. permissions) - this is fine because we will fail gracefully with a path that does not exist
+		return path.join(os.homedir(), "Documents", "Cline", "Workflows") // in case creating a directory in documents fails for whatever reason (e.g. permissions) - this is fine because we will fail gracefully with a path that does not exist
 	}
 	return clineWorkflowsDir
 }
 
 export async function ensureMcpServersDirectoryExists(): Promise<string> {
 	const userDocumentsPath = await getDocumentsPath()
-	const mcpServersDir = path.join(userDocumentsPath, "HAI", "MCP")
+	const mcpServersDir = path.join(userDocumentsPath, "Cline", "MCP")
 	try {
 		await fs.mkdir(mcpServersDir, { recursive: true })
 	} catch (_error) {
-		return path.join(os.homedir(), "Documents", "HAI", "MCP") // in case creating a directory in documents fails for whatever reason (e.g. permissions) - this is fine since this path is only ever used in the system prompt
+		return path.join(os.homedir(), "Documents", "Cline", "MCP") // in case creating a directory in documents fails for whatever reason (e.g. permissions) - this is fine since this path is only ever used in the system prompt
 	}
 	return mcpServersDir
 }
 
 export async function ensureHooksDirectoryExists(): Promise<string> {
 	const userDocumentsPath = await getDocumentsPath()
-	const clineHooksDir = path.join(userDocumentsPath, "HAI", "Hooks")
+	const clineHooksDir = path.join(userDocumentsPath, "Cline", "Hooks")
 	try {
 		await fs.mkdir(clineHooksDir, { recursive: true })
 	} catch (_error) {
-		return path.join(os.homedir(), "Documents", "HAI", "Hooks") // in case creating a directory in documents fails for whatever reason (e.g. permissions) - this is fine because we will fail gracefully with a path that does not exist
+		return path.join(os.homedir(), "Documents", "Cline", "Hooks") // in case creating a directory in documents fails for whatever reason (e.g. permissions) - this is fine because we will fail gracefully with a path that does not exist
 	}
 	return clineHooksDir
 }
@@ -187,15 +186,6 @@ export async function saveTaskMetadata(taskId: string, metadata: TaskMetadata) {
 
 export async function ensureCacheDirectoryExists(): Promise<string> {
 	return getGlobalStorageDir("cache")
-}
-
-export async function writeMcpMarketplaceCatalogToCache(catalog: McpMarketplaceCatalog): Promise<void> {
-	try {
-		const mcpMarketplaceCatalogFilePath = path.join(await ensureCacheDirectoryExists(), GlobalFileNames.mcpMarketplaceCatalog)
-		await fs.writeFile(mcpMarketplaceCatalogFilePath, JSON.stringify(catalog))
-	} catch (error) {
-		Logger.error("Failed to write MCP marketplace catalog to cache:", error)
-	}
 }
 
 async function getGlobalStorageDir(...subdirs: string[]) {
@@ -301,7 +291,7 @@ export function setRuntimeHooksDir(dir: string | undefined): void {
  * Gets the paths to all hooks directories to search for hooks, including:
  * 1. The runtime hooks directory (if set via --hooks-dir CLI flag)
  * 2. The global hooks directory (if it exists)
- * 3. Each workspace root's .hairules/hooks directory (if they exist)
+ * 3. Each workspace root's .clinerules/hooks directory (if they exist)
  *
  * Note: Hooks from different directories may be executed concurrently.
  * No execution order is guaranteed between hooks from different directories.
@@ -349,7 +339,7 @@ export async function getWindowWorkspaceRoots(): Promise<string[]> {
 }
 
 /**
- * Gets the paths to the workspace's .hairules/hooks directories to search for
+ * Gets the paths to the workspace's .clinerules/hooks directories to search for
  * hooks. A workspace may not use hooks, and the resulting array will be empty. A
  * multi-root workspace may have multiple hooks directories.
  */
@@ -359,7 +349,11 @@ export async function getWorkspaceHooksDirs(workspaceRootPaths?: string[]): Prom
 	return (
 		await Promise.all(
 			workspaceRootPaths.map(async (workspaceRootPath) => {
-				// Look for a .hairules/hooks folder in this workspace root.
+				// Hooks are scripts, so a folder nobody has trusted yet contributes none.
+				if (!isWorkspaceTrusted(workspaceRootPath)) {
+					return undefined
+				}
+				// Look for a .clinerules/hooks folder in this workspace root.
 				const candidate = path.join(workspaceRootPath, GlobalFileNames.hooksDir)
 				return (await isDirectory(candidate)) ? candidate : undefined
 			}),
